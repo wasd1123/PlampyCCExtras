@@ -22,7 +22,7 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <objc/runtime.h>
 
-#define PREF_DOMAIN @"com.misakaproject.plampyCC"
+#define PREF_DOMAIN "com.misakaproject.plampyCC"
 
 static BOOL cce_enabled(void) {
     CFBooleanRef v = CFPreferencesCopyAppValue(CFSTR("kCceEnabled"), CFSTR(PREF_DOMAIN));
@@ -49,7 +49,7 @@ static NSString *cce_layout_mode(void) {
 }
 
 /** 从对象身上尽量取到模块标识符（不同 iOS 版本字段名不同） */
-static NSString *cce_module_identifier(NSObject *obj) {
+static NSString *cce_module_identifier(id obj) {
     if (!obj) return nil;
     NSArray *keys = @[@"moduleIdentifier", @"identifier", @"bundleIdentifier", @"moduleName"];
     for (NSString *k in keys) {
@@ -71,13 +71,13 @@ static NSString *cce_module_identifier(NSObject *obj) {
     return nil;
 }
 
-static BOOL cce_is_location_module(NSObject *obj) {
+static BOOL cce_is_location_module(id obj) {
     NSString *mid = cce_module_identifier(obj);
     if (!mid) return NO;
     return [mid.lowercaseString containsString:@"location"];
 }
 
-static BOOL cce_is_connectivity_module(NSObject *obj) {
+static BOOL cce_is_connectivity_module(id obj) {
     NSString *mid = cce_module_identifier(obj);
     if (!mid) return NO;
     return [mid.lowercaseString containsString:@"connectivity"];
@@ -129,7 +129,7 @@ static void cce_replace_icons(UIView *view, UIImage *img) {
     if (!cce_enabled()) return;
     if (!cce_is_location_module(self)) return;
     UIImage *img = cce_location_image();
-    if (img) cce_replace_icons(self, img);
+    if (img) cce_replace_icons((UIView *)self, img);
 }
 
 %end
@@ -141,7 +141,7 @@ static void cce_replace_icons(UIView *view, UIImage *img) {
     if (!cce_enabled()) return;
     if (!cce_is_location_module(self)) return;
     UIImage *img = cce_location_image();
-    if (img) cce_replace_icons(self, img);
+    if (img) cce_replace_icons((UIView *)self, img);
 }
 
 %end
