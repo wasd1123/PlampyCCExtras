@@ -1,63 +1,58 @@
 # PlampyCCExtras
 
-为 PlampyCC 补上两个原版没有的功能。**不修改原 PlampyCC.dylib**，
-原图标美化逻辑完全不受影响；本插件以独立 dylib 注入 SpringBoard。
+把 `com.wasd1123.ccbeautyall_5.2.0-14_iphoneos-arm64.deb`（控制中心美化 CCBeautyAll）中
+「链接模块布局设置 2x3 / 1x4」的真实效果移植到搬运工源的 PlampyCC。
+**不修改原 PlampyCC.dylib**，以独立 dylib 注入 SpringBoard。
 
-## 功能
+## 逆向来源与实现
 
-1. **定位 (CCLocation) 图标替换**
-   - PlampyCC 的模块→图标映射是编译期硬编码的，原版没有定位模块，
-     所以只放 `Location.png` 资源不会生效。
-   - 本插件 hook `CCUIButtonModuleView` / `CCUIRoundButton` 的 `layoutSubviews`，
-     检测到定位模块（moduleIdentifier 含 `location`）时，
-     把图标替换为 PlampyCC 自带的 `Location.png`。
+从 `kongzhimeihua.dylib` 反汇编确认，CCBeautyAll 的链接模块布局由以下三处 hook 实现：
 
-2. **链接模块 1*4 布局**
-   - 与 控制中心美化(CCBeautyAll) 的「链接模块布局设置 1*4」效果一致。
-   - hook `CCUIModuleSettingsManager` 的 `moduleLayoutSizeForOrientation:`，
-     对连接模块（moduleIdentifier 含 `connectivity`）返回 1 行 × 4 列的尺寸。
+| Hook | 原逻辑 |
+|---|---|
+| `-[CCUIModuleSettingsManager moduleSettingsForModuleIdentifier:prototypeSize:]` | 当 `moduleIdentifier == "com.apple.control-center.ConnectivityModule"` 且 `ccbConnectivityLayoutEnabled == YES` 时，返回 `[[CCUIModuleSettings alloc] initWithPortraitLayoutSize:size landscapeLayoutSize:size]`，`size = (mode == 0) ? CGSizeMake(2,3) : CGSizeMake(4,1)` |
+| `-[CCUIConnectivityModuleViewController numOfColsCompressed]` | 开关打开时 `mode == 0 ? 2 : [modeString integerValue]`（`"1x4"` → 1，`"2x3"` → 2） |
+| `-[CCUIConnectivityModuleViewController numOfRowsCompressed]` | 开关打开时 `mode == 0 ? 3 : 1` |
+
+`modeString` 来自 `ccbConnectivityLayoutMode`（`"1x4"` / `"2x3"`），
+`[modeString integerValue]` 即 1 / 2；`1x4` 对应 4 列 × 1 行。
 
 ## 偏好设置
 
-写入 `com.misakaproject.plampyCC`（与 PlampyCC 同一域），键名以 `kCce` 开头，
-与原插件键互不冲突：
+主域：`com.misakaproject.plampyCC`（与 PlampyCC 设置面板一致）
 
 | 键 | 类型 | 含义 |
 |---|---|---|
-| `kCceEnabled` | bool | 附加功能总开关 |
-| `kCceConnectivityLayoutEnabled` | bool | 链接模块 1*4 布局开关 |
-| `kCceConnectivityLayoutMode` | string | 布局模式 `1x2`/`1x3`/`1x4`/`2x2` |
+| `kLinkModuleLayoutEnabled` | bool | 「链接模块布局设置」开关 |
+| `kLinkModuleLayoutMode` | string | `2x3` / `1x4` 分段选择 |
 
-这些开关已加入合并包 `PlampyCC.bundle/Root.plist` 的「附加功能」分组，
-在 PlampyCC 设置里即可切换。
+兼容旧键 `kCceConnectivityLayoutEnabled` / `kCceConnectivityLayoutMode`，
+以及 CCBeautyAll 原域 `com.binglan.binglankzmh` 的
+`ccbConnectivityLayoutEnabled` / `ccbConnectivityLayoutMode`。
 
-## 编译
+`Preferences/LinkModule.plist` 是在原 PlampyCC 合并包设置页基础上补齐
+「2x3 / 1x4」`PSSegmentCell` 的完整页面，CI 会自动覆盖到
+`PlampyCC.bundle/LinkModule.plist`。
 
-**方式 A：GitHub Actions（推荐，无需本地环境）**
-把本目录推送到 GitHub 仓库，`.github/workflows/build.yml` 会用
-macOS runner + theos 自动编译，产物在 Artifacts 里下载：
-`com.misakaproject.plampyccextras_1.0.3_iphoneos-arm.deb`。
+## 编译（GitHub Actions）
 
-**方式 B：本地 macOS + theos**
+推送到 `main` 或手动触发 workflow，macOS runner + Theos 自动编译并产出两个 deb：
+
+- `com.misakaproject.plampyccextras_1.0.5-1+debug_iphoneos-arm64.deb`（独立附加插件）
+- `plampycc_merged_1.0.5_iphoneos-arm64.deb`（搬运工源 PlampyCC 1.0.2 + 新设置页 + 本 hook，推荐安装）
+
+打 `v*` tag 会自动创建 Release 并附两个 deb。
+
+本地 macOS + Theos：
 
 ```sh
 export THEOS=/opt/theos
-# 首次: git clone --recursive https://github.com/theos/theos.git /opt/theos
+git clone --recursive https://github.com/theos/theos.git /opt/theos
 make package
-# 产物: packages/com.misakaproject.plampyccextras_1.0.3_iphoneos-arm.deb
 ```
 
 ## 安装
 
-1. 先安装合并包 `plampycc_merged.deb`（含设置项 + 定位图标资源）。
-2. 再安装本插件 `com.misakaproject.plampyccextras_..._iphoneos-arm.deb`。
-3. 注销/重启 SpringBoard 生效。
-
-## 说明
-
-- `moduleIdentifier` 字段名在不同 iOS 版本可能不同，代码里做了
-  `moduleIdentifier` / `identifier` / `bundleIdentifier` / `module.bundleIdentifier` 多级兜底。
-- 若定位模块在某个 iOS 版本不是 `CCUIButtonModuleView`，
-  可在 `Tweak.xm` 里按实际类名追加 `%hook`。
-- 布局尺寸约定：`moduleLayoutSizeForOrientation:` 返回 `CGSize(列数, 行数)`，
-  所以 `1x4` = `CGSizeMake(4, 1)`。如效果相反，把 `CGSizeMake(cols, rows)` 对调即可。
+推荐直接安装合并包 `plampycc_merged_1.0.5_iphoneos-arm64.deb`，
+然后到「设置 → PlampyCC → 链接模块设置项」打开「链接模块布局设置」并选择 `1x4`，
+注销/重启 SpringBoard 生效。
