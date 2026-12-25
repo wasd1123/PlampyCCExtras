@@ -1,187 +1,156 @@
 /**
- * PlampyCCExtras
+ * PlampyCCExtras — 将 控制中心美化 (CCBeautyAll 5.2.0-14) 的
+ * 「链接模块布局设置 1x4」效果移植到 PlampyCC。
  *
- * 并入 PlampyCC 插件包的运行时 hook（原 PlampyCC.dylib 不动）：
+ * 逆向自 com.wasd1123.ccbeautyall_5.2.0-14_iphoneos-arm64.deb 中
+ * kongzhimeihua.dylib 的真实实现：
  *
- *  1. 定位 (CCLocation) 图标替换
- *  2. 链接模块(ConnectivityModule) 1*4 布局
+ *  1. -[CCUIModuleSettingsManager moduleSettingsForModuleIdentifier:prototypeSize:]
+ *     当 moduleIdentifier == "com.apple.control-center.ConnectivityModule"
+ *     且布局开关打开时，返回 [[CCUIModuleSettings alloc]
+ *         initWithPortraitLayoutSize:CGSizeMake(4,1)
+ *         landscapeLayoutSize:CGSizeMake(4,1)]；未设置模式时为 CGSizeMake(2,3)。
  *
- * 偏好写在 com.misakaproject.plampyCC（与 PlampyCC 同一域），
- * 键名以 kCce 开头。
+ *  2. -[CCUIConnectivityModuleViewController numOfColsCompressed]
+ *     返回 [modeString integerValue]（"1x4" -> 1，"2x3" -> 2），默认 2。
+ *
+ *  3. -[CCUIConnectivityModuleViewController numOfRowsCompressed]
+ *     mode 非 0 时返回 1，默认 3。
+ *
+ * 偏好域：com.misakaproject.plampyCC（与 PlampyCC / PlampyCC.bundle 一致）
+ *   kLinkModuleLayoutEnabled (Bool)    链接模块布局设置开关
+ *   kLinkModuleLayoutMode    (String)  "2x3" / "1x4"
+ * 同时兼容旧键 kCceConnectivityLayoutEnabled / kCceConnectivityLayoutMode，
+ * 以及 CCBeautyAll 原域 com.binglan.binglankzmh 的
+ *   ccbConnectivityLayoutEnabled / ccbConnectivityLayoutMode。
  */
 
 #import <UIKit/UIKit.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <objc/runtime.h>
 
-#define PREF_DOMAIN "com.misakaproject.plampyCC"
+#define PLAMPY_DOMAIN CFSTR("com.misakaproject.plampyCC")
+#define CCB_DOMAIN    CFSTR("com.binglan.binglankzmh")
+#define CONNECTIVITY_MODULE_ID @"com.apple.control-center.ConnectivityModule"
+#define PREFS_CHANGED_NOTIFICATION "com.misakaproject.plampyCC/ReloadPrefs"
 
-static void cce_sync(void) {
-    CFPreferencesAppSynchronize(CFSTR(PREF_DOMAIN));
+@protocol CCUIModuleSettingsInit <NSObject>
+- (id)initWithPortraitLayoutSize:(CGSize)portraitSize landscapeLayoutSize:(CGSize)landscapeSize;
+@end
+
+static BOOL cce_bool_in_domain(CFStringRef domain, CFStringRef key) {
+    if (!domain || !key) return NO;
+    CFPreferencesAppSynchronize(domain);
+    CFPropertyListRef raw = CFPreferencesCopyAppValue(key, domain);
+    BOOL value = (raw == kCFBooleanTrue);
+    if (raw) CFRelease(raw);
+    return value;
 }
 
-static BOOL cce_bool(NSString *key) {
-    cce_sync();
-    CFBooleanRef v = CFPreferencesCopyAppValue((__bridge CFStringRef)key, CFSTR(PREF_DOMAIN));
-    BOOL en = (v == kCFBooleanTrue);
-    if (v) CFRelease(v);
-    return en;
-}
-
-static BOOL cce_enabled(void) {
-    return cce_bool(@"kCceEnabled");
-}
-
-static BOOL cce_layout_enabled(void) {
-    return cce_bool(@"kCceConnectivityLayoutEnabled");
-}
-
-static NSString *cce_layout_mode(void) {
-    cce_sync();
-    CFStringRef v = CFPreferencesCopyAppValue(CFSTR("kCceConnectivityLayoutMode"), CFSTR(PREF_DOMAIN));
-    NSString *s = nil;
-    if (v) {
-        s = [(__bridge NSString *)v copy];
-        CFRelease(v);
+static NSString *cce_string_in_domain(CFStringRef domain, CFStringRef key) {
+    if (!domain || !key) return nil;
+    CFPreferencesAppSynchronize(domain);
+    CFPropertyListRef raw = CFPreferencesCopyAppValue(key, domain);
+    NSString *result = nil;
+    if (raw && CFGetTypeID(raw) == CFStringGetTypeID()) {
+        result = [(__bridge NSString *)raw copy];
     }
-    return s ?: @"1x4";
+    if (raw) CFRelease(raw);
+    return result;
 }
 
-/** 尽量取模块标识符：属性、KVC、ivar 多级兜底 */
-static NSString *cce_module_identifier(id obj) {
-    if (!obj) return nil;
-    static NSArray *keys = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        keys = @[@"moduleIdentifier", @"identifier", @"bundleIdentifier",
-                 @"moduleName", @"module.bundleIdentifier", @"module.identifier",
-                 @"module.moduleIdentifier"];
-    });
-    for (NSString *k in keys) {
-        @try {
-            id v = [obj valueForKey:k];
-            if ([v isKindOfClass:[NSString class]] && [(NSString *)v length] > 0)
-                return (NSString *)v;
-        } @catch (...) {}
+static BOOL cce_first_bool(CFStringRef domain, CFStringRef key1, CFStringRef key2, CFStringRef key3) {
+    if (cce_bool_in_domain(domain, key1)) return YES;
+    if (key2 && cce_bool_in_domain(domain, key2)) return YES;
+    if (key3 && cce_bool_in_domain(CCB_DOMAIN, key3)) return YES;
+    return NO;
+}
+
+static NSString *cce_first_string(CFStringRef domain, CFStringRef key1, CFStringRef key2, CFStringRef key3) {
+    NSString *s = cce_string_in_domain(domain, key1);
+    if (s.length > 0) return s;
+    if (key2) {
+        s = cce_string_in_domain(domain, key2);
+        if (s.length > 0) return s;
     }
-    @try {
-        unsigned int count = 0;
-        Ivar *ivars = class_copyIvarList([obj class], &count);
-        for (unsigned int i = 0; i < count; i++) {
-            const char *name = ivar_getName(ivars[i]);
-            if (!name) continue;
-            NSString *n = [NSString stringWithUTF8String:name];
-            if ([n containsString:@"module"] || [n containsString:@"Module"]) {
-                id v = object_getIvar(obj, ivars[i]);
-                if ([v isKindOfClass:[NSString class]] && [(NSString *)v length] > 0)
-                    return (NSString *)v;
-                id id2 = [v valueForKey:@"identifier"];
-                if ([id2 isKindOfClass:[NSString class]]) return (NSString *)id2;
-                id2 = [v valueForKey:@"bundleIdentifier"];
-                if ([id2 isKindOfClass:[NSString class]]) return (NSString *)id2;
-            }
-        }
-        if (ivars) free(ivars);
-    } @catch (...) {}
+    if (key3) {
+        s = cce_string_in_domain(CCB_DOMAIN, key3);
+        if (s.length > 0) return s;
+    }
     return nil;
 }
 
-static BOOL cce_is_connectivity_module(id obj) {
-    NSString *mid = cce_module_identifier(obj);
-    if (!mid) {
-        NSString *cls = NSStringFromClass([obj class]);
-        return [cls.lowercaseString containsString:@"connectivity"];
-    }
-    return [mid.lowercaseString containsString:@"connectivity"];
+static BOOL cce_layout_enabled(void) {
+    return cce_first_bool(
+        PLAMPY_DOMAIN,
+        CFSTR("kLinkModuleLayoutEnabled"),
+        CFSTR("kCceConnectivityLayoutEnabled"),
+        CFSTR("ccbConnectivityLayoutEnabled")
+    );
 }
 
-static BOOL cce_is_location_module(id obj) {
-    NSString *mid = cce_module_identifier(obj);
-    if (!mid) return NO;
-    return [mid.lowercaseString containsString:@"location"];
+/** 与 CCBeautyAll 一致：直接取 [modeString integerValue]（"1x4" -> 1，"2x3" -> 2，未设置 -> 0） */
+static NSInteger cce_layout_mode(void) {
+    NSString *mode = cce_first_string(
+        PLAMPY_DOMAIN,
+        CFSTR("kLinkModuleLayoutMode"),
+        CFSTR("kCceConnectivityLayoutMode"),
+        CFSTR("ccbConnectivityLayoutMode")
+    );
+    return mode.length > 0 ? [mode integerValue] : 0;
 }
 
-static UIImage *cce_location_image(void) {
-    static UIImage *img = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        NSArray *paths = @[
-            @"/var/jb/Library/Application Support/PlampyCC/Plampy/Icon/Location.png",
-            @"/var/jb/Library/Application Support/PlampyCC/Pulsar/Icon/Location.png",
-            @"/var/mobile/Library/Application Support/PlampyCC/Plampy/Icon/Location.png",
-            @"/var/mobile/Library/Application Support/PlampyCC/Pulsar/Icon/Location.png",
-        ];
-        for (NSString *p in paths) {
-            if ([[NSFileManager defaultManager] fileExistsAtPath:p]) {
-                img = [UIImage imageWithContentsOfFile:p];
-                break;
-            }
-        }
-    });
-    return img;
+static void cce_prefs_changed(CFNotificationCenterRef center, void *observer,
+                              CFStringRef name, const void *object,
+                              CFDictionaryRef userInfo) {
+    CFPreferencesAppSynchronize(PLAMPY_DOMAIN);
+    CFPreferencesAppSynchronize(CCB_DOMAIN);
 }
 
-static void cce_replace_icons(UIView *view, UIImage *img) {
-    if (!view) return;
-    @try {
-        if ([view isKindOfClass:[UIImageView class]]) {
-            ((UIImageView *)view).image = img;
-        }
-        if ([view isKindOfClass:[UIButton class]]) {
-            [((UIButton *)view) setImage:img forState:UIControlStateNormal];
-            [((UIButton *)view) setImage:img forState:UIControlStateSelected];
-        }
-    } @catch (...) {}
-    for (UIView *sub in view.subviews) {
-        cce_replace_icons(sub, img);
+%ctor {
+    @autoreleasepool {
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+                                        NULL,
+                                        cce_prefs_changed,
+                                        CFSTR(PREFS_CHANGED_NOTIFICATION),
+                                        NULL,
+                                        CFNotificationSuspensionBehaviorDeliverImmediately);
     }
 }
-
-#pragma mark - 定位图标替换
-
-%hook CCUIButtonModuleView
-
-- (void)layoutSubviews {
-    %orig;
-    if (!cce_enabled()) return;
-    if (!cce_is_location_module(self)) return;
-    UIImage *img = cce_location_image();
-    if (img) cce_replace_icons((UIView *)self, img);
-}
-
-%end
-
-%hook CCUIRoundButton
-
-- (void)layoutSubviews {
-    %orig;
-    if (!cce_enabled()) return;
-    if (!cce_is_location_module(self)) return;
-    UIImage *img = cce_location_image();
-    if (img) cce_replace_icons((UIView *)self, img);
-}
-
-%end
-
-#pragma mark - 链接模块 1*4 布局
 
 %hook CCUIModuleSettingsManager
 
-- (CGSize)moduleLayoutSizeForOrientation:(long long)orientation {
-    CGSize size = %orig;
-    if (!cce_layout_enabled()) return size;
-    if (!cce_is_connectivity_module(self)) return size;
+- (id)moduleSettingsForModuleIdentifier:(id)moduleIdentifier prototypeSize:(CGSize)prototypeSize {
+    if (!cce_layout_enabled()) return %orig;
+    if (![moduleIdentifier isKindOfClass:[NSString class]]) return %orig;
+    if (![(NSString *)moduleIdentifier isEqualToString:CONNECTIVITY_MODULE_ID]) return %orig;
 
-    NSString *mode = cce_layout_mode();
-    NSArray *parts = [mode componentsSeparatedByString:@"x"];
-    CGFloat rows = 1, cols = 4;
-    if (parts.count == 2) {
-        rows = [parts[0] doubleValue];
-        cols = [parts[1] doubleValue];
-    }
-    if (rows <= 0) rows = 1;
-    if (cols <= 0) cols = 4;
-    return CGSizeMake(cols, rows);
+    NSInteger mode = cce_layout_mode();
+    // CCBeautyAll: 默认 2 列 x 3 行；开启布局（1x4）时为 4 列 x 1 行
+    CGSize layoutSize = (mode == 0) ? CGSizeMake(2, 3) : CGSizeMake(4, 1);
+    Class settingsClass = %c(CCUIModuleSettings);
+    if (!settingsClass) return %orig;
+
+    id<CCUIModuleSettingsInit> instance = (id<CCUIModuleSettingsInit>)[settingsClass alloc];
+    id settings = [instance initWithPortraitLayoutSize:layoutSize
+                                   landscapeLayoutSize:layoutSize];
+    return settings ?: %orig;
+}
+
+%end
+
+%hook CCUIConnectivityModuleViewController
+
+- (NSInteger)numOfColsCompressed {
+    if (!cce_layout_enabled()) return %orig;
+    NSInteger mode = cce_layout_mode();
+    return (mode == 0) ? 2 : mode;
+}
+
+- (NSInteger)numOfRowsCompressed {
+    if (!cce_layout_enabled()) return %orig;
+    NSInteger mode = cce_layout_mode();
+    return (mode == 0) ? 3 : 1;
 }
 
 %end
