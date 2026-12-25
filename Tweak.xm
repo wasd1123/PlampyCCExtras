@@ -1,4 +1,4 @@
-﻿/**
+/**
  * PlampyCCExtras
  *
  * Adds two missing behaviours to the PlampyCC plugin (without touching the
