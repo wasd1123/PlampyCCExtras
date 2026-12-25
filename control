@@ -1,0 +1,10 @@
+Package: com.misakaproject.plampyccextras
+Name: PlampyCCExtras
+Version: 1.0.3
+Architecture: iphoneos-arm64
+Section: Utilities
+Maintainer: wasd1123
+Author: wasd1123
+Depends: mobilesubstrate, preferenceloader
+Description: 为 PlampyCC 补上定位(CCLocation)图标替换与连接模块1*4布局。
+  独立注入 SpringBoard，不修改原 PlampyCC.dylib。
