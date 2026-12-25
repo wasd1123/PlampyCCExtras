@@ -24,17 +24,16 @@ jobs:
         env:
           THEOS: /opt/theos
         run: |
-          cd PlampyCCExtras
           make package
 
       - name: Upload deb
         uses: actions/upload-artifact@v4
         with:
           name: PlampyCCExtras-deb
-          path: PlampyCCExtras/packages/*.deb
+          path: packages/*.deb
 
       - name: Create Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: PlampyCCExtras/packages/*.deb
+          files: packages/*.deb
