@@ -1,8 +1,9 @@
-name: Build PlampyCCExtras
+name: Build PlampyCCExtras + Merged PlampyCC
 
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   workflow_dispatch:
 
 jobs:
@@ -16,20 +17,44 @@ jobs:
         run: |
           sudo git clone --recursive https://github.com/theos/theos.git /opt/theos
 
-      - name: Install ldid (fake sign)
+      - name: Install ldid and dpkg
         run: |
-          brew install ldid || true
+          brew install ldid dpkg
 
-      - name: Build package
+      - name: Build tweak
         env:
           THEOS: /opt/theos
         run: |
           make package
 
-      - name: Upload deb
+      - name: Build merged PlampyCC package
+        run: |
+          set -euo pipefail
+          curl -fsSL https://byg.iosios.net/debs/1191.deb -o upstream.deb
+          mkdir -p merged
+          dpkg-deb -x upstream.deb merged
+          dpkg-deb -e upstream.deb merged/DEBIAN
+          # 更新设置页：加入 2x3 / 1x4 分段选择
+          cp Preferences/LinkModule.plist merged/var/jb/Library/PreferenceBundles/PlampyCC.bundle/LinkModule.plist
+          # 并入真实布局 hook（使用已签名的构建产物）
+          mkdir -p extras_extracted
+          dpkg-deb -x packages/com.misakaproject.plampyccextras_*.deb extras_extracted
+          cp extras_extracted/var/jb/Library/MobileSubstrate/DynamicLibraries/PlampyCCExtras.dylib merged/var/jb/Library/MobileSubstrate/DynamicLibraries/PlampyCCExtras.dylib
+          cp PlampyCCExtras.plist merged/var/jb/Library/MobileSubstrate/DynamicLibraries/PlampyCCExtras.plist
+          # 更新 control
+          python3 - <<'PY'
+          p = 'merged/DEBIAN/control'
+          s = open(p, encoding='utf-8').read()
+          s = s.replace('Version: 1.0.2', 'Version: 1.0.5')
+          s = s.rstrip() + '\n 合并增强版：加入 控制中心美化(CCBeautyAll) 的链接模块 2x3/1x4 布局设置与运行时 hook。\n'
+          open(p, 'w', encoding='utf-8').write(s)
+          PY
+          dpkg-deb --root-owner-group -b merged packages/plampycc_merged_1.0.5_iphoneos-arm64.deb
+
+      - name: Upload debs
         uses: actions/upload-artifact@v4
         with:
-          name: PlampyCCExtras-deb
+          name: PlampyCCExtras-debs
           path: packages/*.deb
 
       - name: Create Release
