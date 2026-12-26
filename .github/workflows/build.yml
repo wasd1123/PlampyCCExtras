@@ -55,8 +55,7 @@ jobs:
           cp PlampyCCExtras.plist merged/var/jb/Library/MobileSubstrate/DynamicLibraries/PlampyCCExtras.plist
           # 直接写入 control（避免 dpkg-deb -e 解出只读/属主异常文件）
           mkdir -p merged/DEBIAN
-          cat > merged/DEBIAN/control <<'EOF'
-Package: byg.iosios.net.plampycc
+          printf 'Package: byg.iosios.net.plampycc
 Version: 1.0.8
 Section: 杂七杂八
 Maintainer: 搬运工
@@ -68,7 +67,7 @@ Sponsor: 搬运工
 Icon: https://chinesebuilding.club/pic/cydia.png
 Description: 控制中心图标美化插件，效果看截图，安装注销生效！还可以设置控制中心壁纸！
  合并增强版：在设置主页直接加入链接模块布局开关与 2x3/1x4 选择，并内置运行时 hook。
-EOF
+' > merged/DEBIAN/control
           dpkg-deb --root-owner-group -b merged packages/plampycc_merged_1.0.8_iphoneos-arm64.deb
 
       - name: Upload merged deb
