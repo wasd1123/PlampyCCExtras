@@ -60,11 +60,11 @@ jobs:
           p = 'merged/DEBIAN/control'
           s = open(p, encoding='utf-8').read()
           os.remove(p)
-          s = s.replace('Version: 1.0.2', 'Version: 1.0.7')
+          s = s.replace('Version: 1.0.2', 'Version: 1.0.8')
           s = s.rstrip() + '\n 合并增强版：加入 控制中心美化(CCBeautyAll) 的链接模块设置项入口、2x3/1x4 布局设置与运行时 hook。\n'
           open(p, 'w', encoding='utf-8').write(s)
           PY
-          dpkg-deb --root-owner-group -b merged packages/plampycc_merged_1.0.7_iphoneos-arm64.deb
+          dpkg-deb --root-owner-group -b merged packages/plampycc_merged_1.0.8_iphoneos-arm64.deb
 
       - name: Upload merged deb
         if: steps.merge.outcome == 'success'
