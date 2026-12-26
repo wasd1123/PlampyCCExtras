@@ -54,11 +54,12 @@ jobs:
           dpkg-deb -x packages/com.misakaproject.plampyccextras_*.deb extras_extracted
           cp extras_extracted/Library/MobileSubstrate/DynamicLibraries/PlampyCCExtras.dylib merged/var/jb/Library/MobileSubstrate/DynamicLibraries/PlampyCCExtras.dylib
           cp PlampyCCExtras.plist merged/var/jb/Library/MobileSubstrate/DynamicLibraries/PlampyCCExtras.plist
-          # 更新 control（dpkg-deb -e 解出的 control 为只读）
-          chmod u+w merged/DEBIAN/control
+          # 更新 control（dpkg-deb -e 解出的 control 为只读，删除后重建）
           python3 - <<'PY'
+          import os
           p = 'merged/DEBIAN/control'
           s = open(p, encoding='utf-8').read()
+          os.remove(p)
           s = s.replace('Version: 1.0.2', 'Version: 1.0.6')
           s = s.rstrip() + '\n 合并增强版：加入 控制中心美化(CCBeautyAll) 的链接模块设置项入口、2x3/1x4 布局设置与运行时 hook。\n'
           open(p, 'w', encoding='utf-8').write(s)
