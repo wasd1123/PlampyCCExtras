@@ -27,7 +27,15 @@ jobs:
         run: |
           make package
 
+      - name: Upload tweak deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: PlampyCCExtras-deb
+          path: packages/com.misakaproject.plampyccextras_*.deb
+
       - name: Build merged PlampyCC package
+        id: merge
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -55,11 +63,12 @@ jobs:
           PY
           dpkg-deb --root-owner-group -b merged packages/plampycc_merged_1.0.5_iphoneos-arm64.deb
 
-      - name: Upload debs
+      - name: Upload merged deb
+        if: steps.merge.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: PlampyCCExtras-debs
-          path: packages/*.deb
+          name: PlampyCCMerged-deb
+          path: packages/plampycc_merged_*.deb
 
       - name: Create Release
         if: startsWith(github.ref, 'refs/tags/')
