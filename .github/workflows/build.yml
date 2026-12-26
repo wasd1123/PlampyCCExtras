@@ -33,8 +33,8 @@ jobs:
         run: |
           set -euo pipefail
           # 搬运工源对 GitHub runner 返回 403，改从本仓库 Release 资产拉取同一份 1.0.2 原包
-          gh release download v1.0.5-assets --repo "$GITHUB_REPOSITORY" --pattern "plampycc_1.0.2.deb" --dir . --clobber
-          mv plampycc_1.0.2.deb upstream.deb
+          gh release download v1.0.5-assets --repo "$GITHUB_REPOSITORY" --pattern "plampycc.deb" --dir . --clobber
+          mv plampycc.deb upstream.deb
           mkdir -p merged
           dpkg-deb -x upstream.deb merged
           dpkg-deb -e upstream.deb merged/DEBIAN
