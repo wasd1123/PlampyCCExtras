@@ -45,7 +45,7 @@ jobs:
           mv plampycc.deb upstream.deb
           mkdir -p merged
           dpkg-deb -x upstream.deb merged
-          # 更新设置主页入口与子面板：加入「链接模块设置项」+ 2x3 / 1x4 分段选择
+          # 主页直接提供链接模块布局开关与 2x3/1x4 分段选择
           cp Preferences/Root.plist merged/var/jb/Library/PreferenceBundles/PlampyCC.bundle/Root.plist
           cp Preferences/LinkModule.plist merged/var/jb/Library/PreferenceBundles/PlampyCC.bundle/LinkModule.plist
           # 并入真实布局 hook（使用已签名的构建产物）
@@ -55,19 +55,20 @@ jobs:
           cp PlampyCCExtras.plist merged/var/jb/Library/MobileSubstrate/DynamicLibraries/PlampyCCExtras.plist
           # 直接写入 control（避免 dpkg-deb -e 解出只读/属主异常文件）
           mkdir -p merged/DEBIAN
-          printf 'Package: byg.iosios.net.plampycc
-Version: 1.0.8
-Section: 杂七杂八
-Maintainer: 搬运工
-Depends: mobilesubstrate, preferenceloader, ws.hbang.common
-Architecture: iphoneos-arm64
-Name: PlampyCC图标美化-Rootless
-Author: sugiuta
-Sponsor: 搬运工
-Icon: https://chinesebuilding.club/pic/cydia.png
-Description: 控制中心图标美化插件，效果看截图，安装注销生效！还可以设置控制中心壁纸！
- 合并增强版：在设置主页直接加入链接模块布局开关与 2x3/1x4 选择，并内置运行时 hook。
-' > merged/DEBIAN/control
+          printf '%s\n' \
+            'Package: byg.iosios.net.plampycc' \
+            'Version: 1.0.8' \
+            'Section: 杂七杂八' \
+            'Maintainer: 搬运工' \
+            'Depends: mobilesubstrate, preferenceloader, ws.hbang.common' \
+            'Architecture: iphoneos-arm64' \
+            'Name: PlampyCC图标美化-Rootless' \
+            'Author: sugiuta' \
+            'Sponsor: 搬运工' \
+            'Icon: https://chinesebuilding.club/pic/cydia.png' \
+            'Description: 控制中心图标美化插件，效果看截图，安装注销生效！还可以设置控制中心壁纸！' \
+            ' 合并增强版：在设置主页直接加入链接模块布局开关与 2x3/1x4 选择，并内置运行时 hook。' \
+            > merged/DEBIAN/control
           dpkg-deb --root-owner-group -b merged packages/plampycc_merged_1.0.8_iphoneos-arm64.deb
 
       - name: Upload merged deb
