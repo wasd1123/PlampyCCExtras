@@ -1,5 +1,5 @@
 /**
- * PlampyCCExtras 1.0.9 — 将 控制中心美化 (CCBeautyAll 5.2.0-14) 的
+ * PlampyCCExtras 1.0.10 — 将 控制中心美化 (CCBeautyAll 5.2.0-14) 的
  * 「链接模块布局设置 2x3 / 1x4」效果移植到 PlampyCC。
  *
  * 关键点（逆向 kongzhimeihua.dylib 得到）：
@@ -38,6 +38,31 @@
 @protocol CCUIModuleSettingsInit <NSObject>
 - (id)initWithPortraitLayoutSize:(CGSize)portraitSize landscapeLayoutSize:(CGSize)landscapeSize;
 @end
+
+/** 诊断日志：写入 /var/mobile/Library/Preferences/plampycc_extras.log（失败则试 /var/jb 路径） */
+static void cce_log(NSString *fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    NSString *msg = [[NSString alloc] initWithFormat:fmt arguments:args];
+    va_end(args);
+    NSString *line = [NSString stringWithFormat:@"[%@] %@\n", [NSDate date], msg];
+    static NSArray *paths = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        paths = @[
+            @"/var/mobile/Library/Preferences/plampycc_extras.log",
+            @"/var/jb/var/mobile/Library/Preferences/plampycc_extras.log",
+        ];
+    });
+    for (NSString *path in paths) {
+        FILE *fp = fopen(path.UTF8String, "a");
+        if (fp) {
+            fputs(line.UTF8String, fp);
+            fclose(fp);
+            break;
+        }
+    }
+}
 
 static NSDictionary *cce_plist_file(NSString *domain) {
     static NSArray *bases = nil;
@@ -108,6 +133,12 @@ static void cce_prefs_changed(CFNotificationCenterRef center, void *observer,
 static id (*orig_moduleSettingsForModuleIdentifier)(id, SEL, id, CGSize);
 
 static id cce_moduleSettingsForModuleIdentifier(id self, SEL _cmd, id moduleIdentifier, CGSize prototypeSize) {
+    static int logCount = 0;
+    if (logCount < 40) {
+        logCount++;
+        cce_log(@"moduleSettingsForModuleIdentifier called: id=%@ enabled=%d mode=%ld", moduleIdentifier,
+                (int)cce_layout_enabled(), (long)cce_layout_mode());
+    }
     if (!cce_layout_enabled()) {
         return orig_moduleSettingsForModuleIdentifier(self, _cmd, moduleIdentifier, prototypeSize);
     }
@@ -133,6 +164,11 @@ static id cce_moduleSettingsForModuleIdentifier(id self, SEL _cmd, id moduleIden
 static NSInteger (*orig_numOfColsCompressed)(id, SEL);
 
 static NSInteger cce_numOfColsCompressed(id self, SEL _cmd) {
+    static int logCount = 0;
+    if (logCount < 40) {
+        logCount++;
+        cce_log(@"numOfColsCompressed called: enabled=%d mode=%ld", (int)cce_layout_enabled(), (long)cce_layout_mode());
+    }
     if (!cce_layout_enabled()) return orig_numOfColsCompressed(self, _cmd);
     NSInteger mode = cce_layout_mode();
     return (mode == 0) ? 2 : mode;
@@ -141,6 +177,11 @@ static NSInteger cce_numOfColsCompressed(id self, SEL _cmd) {
 static NSInteger (*orig_numOfRowsCompressed)(id, SEL);
 
 static NSInteger cce_numOfRowsCompressed(id self, SEL _cmd) {
+    static int logCount = 0;
+    if (logCount < 40) {
+        logCount++;
+        cce_log(@"numOfRowsCompressed called: enabled=%d mode=%ld", (int)cce_layout_enabled(), (long)cce_layout_mode());
+    }
     if (!cce_layout_enabled()) return orig_numOfRowsCompressed(self, _cmd);
     NSInteger mode = cce_layout_mode();
     return (mode == 0) ? 3 : 1;
@@ -151,28 +192,36 @@ static void cce_install_hooks(void) {
     static BOOL vcHooked = NO;
     if (!managerHooked) {
         Class manager = objc_getClass("CCUIModuleSettingsManager");
-        if (manager) {
+        Method m = manager ? class_getInstanceMethod(manager, @selector(moduleSettingsForModuleIdentifier:prototypeSize:)) : NULL;
+        cce_log(@"install: manager class=%p method=%p hooked=%d", manager, m, (int)managerHooked);
+        if (manager && m) {
             MSHookMessageEx(manager,
                             @selector(moduleSettingsForModuleIdentifier:prototypeSize:),
                             (IMP)cce_moduleSettingsForModuleIdentifier,
                             (IMP *)&orig_moduleSettingsForModuleIdentifier);
             managerHooked = YES;
+            cce_log(@"install: manager hooked OK");
         }
     }
     if (!vcHooked) {
         Class vc = objc_getClass("CCUIConnectivityModuleViewController");
-        if (vc) {
+        Method mc = vc ? class_getInstanceMethod(vc, @selector(numOfColsCompressed)) : NULL;
+        Method mr = vc ? class_getInstanceMethod(vc, @selector(numOfRowsCompressed)) : NULL;
+        cce_log(@"install: vc class=%p colMethod=%p rowMethod=%p hooked=%d", vc, mc, mr, (int)vcHooked);
+        if (vc && mc && mr) {
             MSHookMessageEx(vc, @selector(numOfColsCompressed),
                             (IMP)cce_numOfColsCompressed, (IMP *)&orig_numOfColsCompressed);
             MSHookMessageEx(vc, @selector(numOfRowsCompressed),
                             (IMP)cce_numOfRowsCompressed, (IMP *)&orig_numOfRowsCompressed);
             vcHooked = YES;
+            cce_log(@"install: vc hooked OK");
         }
     }
 }
 
 %ctor {
     @autoreleasepool {
+        cce_log(@"=== PlampyCCExtras 1.0.10 loaded ===");
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
                                         NULL,
                                         cce_prefs_changed,
