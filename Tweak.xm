@@ -1,30 +1,31 @@
 /**
- * PlampyCCExtras — 将 控制中心美化 (CCBeautyAll 5.2.0-14) 的
- * 「链接模块布局设置 1x4」效果移植到 PlampyCC。
+ * PlampyCCExtras 1.0.9 — 将 控制中心美化 (CCBeautyAll 5.2.0-14) 的
+ * 「链接模块布局设置 2x3 / 1x4」效果移植到 PlampyCC。
  *
- * 逆向自 com.wasd1123.ccbeautyall_5.2.0-14_iphoneos-arm64.deb 中
- * kongzhimeihua.dylib 的真实实现：
+ * 关键点（逆向 kongzhimeihua.dylib 得到）：
+ *  - CCBeautyAll 并非在注入瞬间 %hook，而是监听 NSBundleDidLoadNotification
+ *    (NSLoadedClasses) 等控制中心相关类真正加载后再 MSHookMessageEx，
+ *    否则 CCUIModuleSettingsManager / CCUIConnectivityModuleViewController
+ *    尚未加载，hook 会静默失败。本实现同样采用延迟 + 通知双保险安装。
+ *  - -[CCUIModuleSettingsManager moduleSettingsForModuleIdentifier:prototypeSize:]
+ *    当 moduleIdentifier == "com.apple.control-center.ConnectivityModule"
+ *    且布局开关打开时，返回 [[CCUIModuleSettings alloc]
+ *        initWithPortraitLayoutSize:size landscapeLayoutSize:size]，
+ *    size = (mode == 0) ? CGSizeMake(2,3) : CGSizeMake(4,1)。
+ *  - -[CCUIConnectivityModuleViewController numOfColsCompressed] 返回
+ *    mode == 0 ? 2 : [modeString integerValue]（"1x4" -> 1，"2x3" -> 2）；
+ *    numOfRowsCompressed 返回 mode == 0 ? 3 : 1。
  *
- *  1. -[CCUIModuleSettingsManager moduleSettingsForModuleIdentifier:prototypeSize:]
- *     当 moduleIdentifier == "com.apple.control-center.ConnectivityModule"
- *     且布局开关打开时，返回 [[CCUIModuleSettings alloc]
- *         initWithPortraitLayoutSize:CGSizeMake(4,1)
- *         landscapeLayoutSize:CGSizeMake(4,1)]；未设置模式时为 CGSizeMake(2,3)。
- *
- *  2. -[CCUIConnectivityModuleViewController numOfColsCompressed]
- *     返回 [modeString integerValue]（"1x4" -> 1，"2x3" -> 2），默认 2。
- *
- *  3. -[CCUIConnectivityModuleViewController numOfRowsCompressed]
- *     mode 非 0 时返回 1，默认 3。
- *
- * 偏好域：com.misakaproject.plampyCC（与 PlampyCC / PlampyCC.bundle 一致）
+ * 偏好主域：com.misakaproject.plampyCC
  *   kLinkModuleLayoutEnabled (Bool)    链接模块布局设置开关
  *   kLinkModuleLayoutMode    (String)  "2x3" / "1x4"
- * 同时兼容旧键 kCceConnectivityLayoutEnabled / kCceConnectivityLayoutMode，
- * 以及 CCBeautyAll 原域 com.binglan.binglankzmh 的
- *   ccbConnectivityLayoutEnabled / ccbConnectivityLayoutMode。
+ * 兼容旧键 kCceConnectivityLayoutEnabled / kCceConnectivityLayoutMode、
+ * CCBeautyAll 原域 com.binglan.binglankzmh 的
+ *   ccbConnectivityLayoutEnabled / ccbConnectivityLayoutMode、
+ * 并直读 plist 文件兜底（rootless 下 cfprefsd 缓存差异）。
  */
 
+#import <substrate.h>
 #import <UIKit/UIKit.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <objc/runtime.h>
@@ -38,66 +39,61 @@
 - (id)initWithPortraitLayoutSize:(CGSize)portraitSize landscapeLayoutSize:(CGSize)landscapeSize;
 @end
 
-static BOOL cce_bool_in_domain(CFStringRef domain, CFStringRef key) {
-    if (!domain || !key) return NO;
-    CFPreferencesAppSynchronize(domain);
-    CFPropertyListRef raw = CFPreferencesCopyAppValue(key, domain);
-    BOOL value = (raw == kCFBooleanTrue);
-    if (raw) CFRelease(raw);
-    return value;
-}
-
-static NSString *cce_string_in_domain(CFStringRef domain, CFStringRef key) {
-    if (!domain || !key) return nil;
-    CFPreferencesAppSynchronize(domain);
-    CFPropertyListRef raw = CFPreferencesCopyAppValue(key, domain);
-    NSString *result = nil;
-    if (raw && CFGetTypeID(raw) == CFStringGetTypeID()) {
-        result = [(__bridge NSString *)raw copy];
-    }
-    if (raw) CFRelease(raw);
-    return result;
-}
-
-static BOOL cce_first_bool(CFStringRef domain, CFStringRef key1, CFStringRef key2, CFStringRef key3) {
-    if (cce_bool_in_domain(domain, key1)) return YES;
-    if (key2 && cce_bool_in_domain(domain, key2)) return YES;
-    if (key3 && cce_bool_in_domain(CCB_DOMAIN, key3)) return YES;
-    return NO;
-}
-
-static NSString *cce_first_string(CFStringRef domain, CFStringRef key1, CFStringRef key2, CFStringRef key3) {
-    NSString *s = cce_string_in_domain(domain, key1);
-    if (s.length > 0) return s;
-    if (key2) {
-        s = cce_string_in_domain(domain, key2);
-        if (s.length > 0) return s;
-    }
-    if (key3) {
-        s = cce_string_in_domain(CCB_DOMAIN, key3);
-        if (s.length > 0) return s;
+static NSDictionary *cce_plist_file(NSString *domain) {
+    static NSArray *bases = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        bases = @[
+            @"/var/jb/var/mobile/Library/Preferences/",
+            @"/var/mobile/Library/Preferences/",
+            @"/private/var/mobile/Library/Preferences/",
+        ];
+    });
+    for (NSString *base in bases) {
+        NSString *path = [base stringByAppendingString:domain];
+        path = [path stringByAppendingString:@".plist"];
+        NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:path];
+        if ([d isKindOfClass:[NSDictionary class]] && d.count > 0) return d;
     }
     return nil;
 }
 
-static BOOL cce_layout_enabled(void) {
-    return cce_first_bool(
-        PLAMPY_DOMAIN,
-        CFSTR("kLinkModuleLayoutEnabled"),
-        CFSTR("kCceConnectivityLayoutEnabled"),
-        CFSTR("ccbConnectivityLayoutEnabled")
-    );
+static id cce_pref_value(NSString *domain, NSString *key) {
+    CFStringRef cfDomain = CFStringCreateWithCString(NULL, domain.UTF8String, kCFStringEncodingUTF8);
+    if (cfDomain) {
+        CFPreferencesAppSynchronize(cfDomain);
+        CFPropertyListRef raw = CFPreferencesCopyAppValue((__bridge CFStringRef)key, cfDomain);
+        id value = raw ? CFBridgingRelease(raw) : nil;
+        CFRelease(cfDomain);
+        if (value) return value;
+    }
+    NSDictionary *dict = cce_plist_file(domain);
+    return dict[key];
 }
 
-/** 与 CCBeautyAll 一致：直接取 [modeString integerValue]（"1x4" -> 1，"2x3" -> 2，未设置 -> 0） */
+static BOOL cce_first_bool(NSString *key1, NSString *key2, NSString *ccbKey) {
+    id v = cce_pref_value(@"com.misakaproject.plampyCC", key1);
+    if (!v && key2) v = cce_pref_value(@"com.misakaproject.plampyCC", key2);
+    if (!v && ccbKey) v = cce_pref_value(@"com.binglan.binglankzmh", ccbKey);
+    if ([v isKindOfClass:[NSNumber class]]) return [(NSNumber *)v boolValue];
+    if ([v isKindOfClass:[NSString class]]) return [(NSString *)v boolValue];
+    return NO;
+}
+
+static BOOL cce_layout_enabled(void) {
+    return cce_first_bool(@"kLinkModuleLayoutEnabled",
+                          @"kCceConnectivityLayoutEnabled",
+                          @"ccbConnectivityLayoutEnabled");
+}
+
+/** 与 CCBeautyAll 一致：[modeString integerValue]（"1x4" -> 1，"2x3" -> 2，未设置 -> 0） */
 static NSInteger cce_layout_mode(void) {
-    NSString *mode = cce_first_string(
-        PLAMPY_DOMAIN,
-        CFSTR("kLinkModuleLayoutMode"),
-        CFSTR("kCceConnectivityLayoutMode"),
-        CFSTR("ccbConnectivityLayoutMode")
-    );
-    return mode.length > 0 ? [mode integerValue] : 0;
+    id v = cce_pref_value(@"com.misakaproject.plampyCC", @"kLinkModuleLayoutMode");
+    if (!v) v = cce_pref_value(@"com.misakaproject.plampyCC", @"kCceConnectivityLayoutMode");
+    if (!v) v = cce_pref_value(@"com.binglan.binglankzmh", @"ccbConnectivityLayoutMode");
+    if ([v isKindOfClass:[NSString class]]) return [(NSString *)v integerValue];
+    if ([v isKindOfClass:[NSNumber class]]) return [(NSNumber *)v integerValue];
+    return 0;
 }
 
 static void cce_prefs_changed(CFNotificationCenterRef center, void *observer,
@@ -105,6 +101,74 @@ static void cce_prefs_changed(CFNotificationCenterRef center, void *observer,
                               CFDictionaryRef userInfo) {
     CFPreferencesAppSynchronize(PLAMPY_DOMAIN);
     CFPreferencesAppSynchronize(CCB_DOMAIN);
+}
+
+#pragma mark - Hook implementations (manual MSHookMessageEx for deferred install)
+
+static id (*orig_moduleSettingsForModuleIdentifier)(id, SEL, id, CGSize);
+
+static id cce_moduleSettingsForModuleIdentifier(id self, SEL _cmd, id moduleIdentifier, CGSize prototypeSize) {
+    if (!cce_layout_enabled()) {
+        return orig_moduleSettingsForModuleIdentifier(self, _cmd, moduleIdentifier, prototypeSize);
+    }
+    if (![moduleIdentifier isKindOfClass:[NSString class]] ||
+        ![(NSString *)moduleIdentifier isEqualToString:CONNECTIVITY_MODULE_ID]) {
+        return orig_moduleSettingsForModuleIdentifier(self, _cmd, moduleIdentifier, prototypeSize);
+    }
+
+    NSInteger mode = cce_layout_mode();
+    // CCBeautyAll: 默认 2 列 x 3 行；开启布局（1x4）时为 4 列 x 1 行
+    CGSize layoutSize = (mode == 0) ? CGSizeMake(2, 3) : CGSizeMake(4, 1);
+    Class settingsClass = objc_getClass("CCUIModuleSettings");
+    if (!settingsClass) {
+        return orig_moduleSettingsForModuleIdentifier(self, _cmd, moduleIdentifier, prototypeSize);
+    }
+
+    id<CCUIModuleSettingsInit> instance = (id<CCUIModuleSettingsInit>)[settingsClass alloc];
+    id settings = [instance initWithPortraitLayoutSize:layoutSize
+                                   landscapeLayoutSize:layoutSize];
+    return settings ?: orig_moduleSettingsForModuleIdentifier(self, _cmd, moduleIdentifier, prototypeSize);
+}
+
+static NSInteger (*orig_numOfColsCompressed)(id, SEL);
+
+static NSInteger cce_numOfColsCompressed(id self, SEL _cmd) {
+    if (!cce_layout_enabled()) return orig_numOfColsCompressed(self, _cmd);
+    NSInteger mode = cce_layout_mode();
+    return (mode == 0) ? 2 : mode;
+}
+
+static NSInteger (*orig_numOfRowsCompressed)(id, SEL);
+
+static NSInteger cce_numOfRowsCompressed(id self, SEL _cmd) {
+    if (!cce_layout_enabled()) return orig_numOfRowsCompressed(self, _cmd);
+    NSInteger mode = cce_layout_mode();
+    return (mode == 0) ? 3 : 1;
+}
+
+static void cce_install_hooks(void) {
+    static BOOL managerHooked = NO;
+    static BOOL vcHooked = NO;
+    if (!managerHooked) {
+        Class manager = objc_getClass("CCUIModuleSettingsManager");
+        if (manager) {
+            MSHookMessageEx(manager,
+                            @selector(moduleSettingsForModuleIdentifier:prototypeSize:),
+                            (IMP)cce_moduleSettingsForModuleIdentifier,
+                            (IMP *)&orig_moduleSettingsForModuleIdentifier);
+            managerHooked = YES;
+        }
+    }
+    if (!vcHooked) {
+        Class vc = objc_getClass("CCUIConnectivityModuleViewController");
+        if (vc) {
+            MSHookMessageEx(vc, @selector(numOfColsCompressed),
+                            (IMP)cce_numOfColsCompressed, (IMP *)&orig_numOfColsCompressed);
+            MSHookMessageEx(vc, @selector(numOfRowsCompressed),
+                            (IMP)cce_numOfRowsCompressed, (IMP *)&orig_numOfRowsCompressed);
+            vcHooked = YES;
+        }
+    }
 }
 
 %ctor {
@@ -115,42 +179,21 @@ static void cce_prefs_changed(CFNotificationCenterRef center, void *observer,
                                         CFSTR(PREFS_CHANGED_NOTIFICATION),
                                         NULL,
                                         CFNotificationSuspensionBehaviorDeliverImmediately);
+
+        // 控制中心相关类通常晚于 SpringBoard 注入加载，监听 bundle 加载并多次兜底
+        [[NSNotificationCenter defaultCenter] addObserverForName:NSBundleDidLoadNotification
+                                                          object:nil
+                                                           queue:[NSOperationQueue mainQueue]
+                                                      usingBlock:^(NSNotification *note) {
+            cce_install_hooks();
+        }];
+
+        cce_install_hooks();
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{ cce_install_hooks(); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{ cce_install_hooks(); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{ cce_install_hooks(); });
     }
 }
-
-%hook CCUIModuleSettingsManager
-
-- (id)moduleSettingsForModuleIdentifier:(id)moduleIdentifier prototypeSize:(CGSize)prototypeSize {
-    if (!cce_layout_enabled()) return %orig;
-    if (![moduleIdentifier isKindOfClass:[NSString class]]) return %orig;
-    if (![(NSString *)moduleIdentifier isEqualToString:CONNECTIVITY_MODULE_ID]) return %orig;
-
-    NSInteger mode = cce_layout_mode();
-    // CCBeautyAll: 默认 2 列 x 3 行；开启布局（1x4）时为 4 列 x 1 行
-    CGSize layoutSize = (mode == 0) ? CGSizeMake(2, 3) : CGSizeMake(4, 1);
-    Class settingsClass = %c(CCUIModuleSettings);
-    if (!settingsClass) return %orig;
-
-    id<CCUIModuleSettingsInit> instance = (id<CCUIModuleSettingsInit>)[settingsClass alloc];
-    id settings = [instance initWithPortraitLayoutSize:layoutSize
-                                   landscapeLayoutSize:layoutSize];
-    return settings ?: %orig;
-}
-
-%end
-
-%hook CCUIConnectivityModuleViewController
-
-- (NSInteger)numOfColsCompressed {
-    if (!cce_layout_enabled()) return %orig;
-    NSInteger mode = cce_layout_mode();
-    return (mode == 0) ? 2 : mode;
-}
-
-- (NSInteger)numOfRowsCompressed {
-    if (!cce_layout_enabled()) return %orig;
-    NSInteger mode = cce_layout_mode();
-    return (mode == 0) ? 3 : 1;
-}
-
-%end
