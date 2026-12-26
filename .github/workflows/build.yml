@@ -43,7 +43,7 @@ jobs:
           # 并入真实布局 hook（使用已签名的构建产物）
           mkdir -p extras_extracted
           dpkg-deb -x packages/com.misakaproject.plampyccextras_*.deb extras_extracted
-          cp extras_extracted/var/jb/Library/MobileSubstrate/DynamicLibraries/PlampyCCExtras.dylib merged/var/jb/Library/MobileSubstrate/DynamicLibraries/PlampyCCExtras.dylib
+          cp extras_extracted/Library/MobileSubstrate/DynamicLibraries/PlampyCCExtras.dylib merged/var/jb/Library/MobileSubstrate/DynamicLibraries/PlampyCCExtras.dylib
           cp PlampyCCExtras.plist merged/var/jb/Library/MobileSubstrate/DynamicLibraries/PlampyCCExtras.plist
           # 更新 control
           python3 - <<'PY'
