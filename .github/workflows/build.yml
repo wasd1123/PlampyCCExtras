@@ -53,7 +53,8 @@ jobs:
           dpkg-deb -x packages/com.misakaproject.plampyccextras_*.deb extras_extracted
           cp extras_extracted/Library/MobileSubstrate/DynamicLibraries/PlampyCCExtras.dylib merged/var/jb/Library/MobileSubstrate/DynamicLibraries/PlampyCCExtras.dylib
           cp PlampyCCExtras.plist merged/var/jb/Library/MobileSubstrate/DynamicLibraries/PlampyCCExtras.plist
-          # 更新 control
+          # 更新 control（dpkg-deb -e 解出的 control 为只读）
+          chmod u+w merged/DEBIAN/control
           python3 - <<'PY'
           p = 'merged/DEBIAN/control'
           s = open(p, encoding='utf-8').read()
