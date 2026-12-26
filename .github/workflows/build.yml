@@ -57,7 +57,7 @@ jobs:
           mkdir -p merged/DEBIAN
           printf '%s\n' \
             'Package: byg.iosios.net.plampycc' \
-            'Version: 1.0.9' \
+            'Version: 1.0.10' \
             'Section: 杂七杂八' \
             'Maintainer: 搬运工' \
             'Depends: mobilesubstrate, preferenceloader, ws.hbang.common' \
@@ -69,7 +69,7 @@ jobs:
             'Description: 控制中心图标美化插件，效果看截图，安装注销生效！还可以设置控制中心壁纸！' \
             ' 合并增强版：在设置主页直接加入链接模块布局开关与 2x3/1x4 选择，并内置运行时 hook。' \
             > merged/DEBIAN/control
-          dpkg-deb --root-owner-group -b merged packages/plampycc_merged_1.0.9_iphoneos-arm64.deb
+          dpkg-deb --root-owner-group -b merged packages/plampycc_merged_1.0.10_iphoneos-arm64.deb
 
       - name: Upload merged deb
         if: steps.merge.outcome == 'success'
