@@ -1,5 +1,5 @@
 /**
- * PlampyCCExtras 1.0.12 — 完整移植 CCBeautyAll 5.2.0-14 的「链接模块布局 1x4」。
+ * PlampyCCExtras 1.0.13 — 完整移植 CCBeautyAll 5.2.0-14 的「链接模块布局 1x4」。
  *
  * 逆向 kongzhimeihua.dylib（CCBeautyAll 真正实现 1x4 的 dylib，thin arm64）得到：
  *  0x209f0 初始化：仅 SpringBoard 进程执行；加载偏好到全局；
@@ -312,7 +312,7 @@ static void cce_bundle_loaded_cb(CFNotificationCenterRef center, void *observer,
 %ctor {
     @autoreleasepool {
         const char *proc = getprogname();
-        cce_log(@"=== PlampyCCExtras 1.0.12 loaded, proc=%s ===", proc ? proc : "?");
+        cce_log(@"=== PlampyCCExtras 1.0.13 loaded, proc=%s ===", proc ? proc : "?");
         cce_reload_prefs();
 
         CFNotificationCenterRef darwin = CFNotificationCenterGetDarwinNotifyCenter();
