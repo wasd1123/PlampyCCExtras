@@ -1,5 +1,5 @@
 /**
- * PlampyCCExtras 1.0.11 — 完整移植 CCBeautyAll 5.2.0-14 的「链接模块布局 1x4」。
+ * PlampyCCExtras 1.0.12 — 完整移植 CCBeautyAll 5.2.0-14 的「链接模块布局 1x4」。
  *
  * 逆向 kongzhimeihua.dylib（CCBeautyAll 真正实现 1x4 的 dylib，thin arm64）得到：
  *  0x209f0 初始化：仅 SpringBoard 进程执行；加载偏好到全局；
@@ -19,7 +19,8 @@
  *  - 视图重排依赖 -[CCUIConnectivityModuleViewController viewWillLayoutSubviews]，
  *    按 portraitButtonViewControllers / landscapeButtonViewControllers 重新 setFrame:。
  *  - 偏好值 ccbConnectivityLayoutMode 是 NSNumber 0(2x3) / 1(1x4)，不是字符串。
- *  - 布局 dylib 采用 thin arm64（避开 arm64e ptrauth ABI v2 切片不匹配）。
+ *  - 布局 dylib 必须采用 thin arm64e (cpusubtype 0x80000002)，与 kongzhimeihua.dylib
+ *    完全一致；arm64e SpringBoard 不加载 arm64 dylib，否则 %ctor 根本不会执行。
  *
  * 偏好域：com.misakaproject.plampyCC
  *   kLinkModuleLayoutEnabled (Bool)    链接模块布局设置开关
@@ -311,7 +312,7 @@ static void cce_bundle_loaded_cb(CFNotificationCenterRef center, void *observer,
 %ctor {
     @autoreleasepool {
         const char *proc = getprogname();
-        cce_log(@"=== PlampyCCExtras 1.0.11 loaded, proc=%s ===", proc ? proc : "?");
+        cce_log(@"=== PlampyCCExtras 1.0.12 loaded, proc=%s ===", proc ? proc : "?");
         cce_reload_prefs();
 
         CFNotificationCenterRef darwin = CFNotificationCenterGetDarwinNotifyCenter();
