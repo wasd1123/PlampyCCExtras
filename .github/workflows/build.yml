@@ -33,6 +33,7 @@ jobs:
           WORK=$(mktemp -d)
           ORIG=$(ls packages/com.misakaproject.plampyccextras_*.deb)
           dpkg-deb -x "$ORIG" "$WORK"
+          dpkg-deb -e "$ORIG" "$WORK/DEBIAN"
           DYLIB="$WORK/Library/MobileSubstrate/DynamicLibraries/PlampyCCExtras.dylib"
           install_name_tool -change /Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate @rpath/CydiaSubstrate.framework/CydiaSubstrate "$DYLIB"
           install_name_tool -add_rpath /var/jb/Library/Frameworks "$DYLIB"
