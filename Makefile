@@ -8,10 +8,11 @@ PlampyCCExtras_FRAMEWORKS = UIKit Foundation CoreGraphics
 PlampyCCExtras_PRIVATE_FRAMEWORKS =
 PlampyCCExtras_LIBRARIES =
 
-# 与 CCBeautyAll 中真正实现 1x4 的 kongzhimeihua.dylib 一致，使用 thin arm64
-# 避免 arm64e ptrauth ABI v2 切片在旧版越狱环境下无法加载
-ARCHS = arm64
-TARGET = iphone:latest:14.0
+# 与 CCBeautyAll 中真正实现 1x4 的 kongzhimeihua.dylib 完全一致：
+# thin arm64e, cpusubtype 0x80000002 (ptrauth ABI v2 / versioned ABI 0)
+# arm64e SpringBoard 不兼容 arm64 dylib，必须编 arm64e
+ARCHS = arm64e
+TARGET = iphone:latest:15.0
 
 # 过滤器：注入 SpringBoard（与原 PlampyCC 一致）
 include $(THEOS_MAKE_PATH)/tweak.mk
