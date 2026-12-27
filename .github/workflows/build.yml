@@ -93,6 +93,12 @@ jobs:
             'Description: 控制中心图标美化插件，效果看截图，安装注销生效！还可以设置控制中心壁纸！' \
             ' 合并增强版：在设置主页直接加入链接模块布局开关与 2x3/1x4 选择，并内置运行时 hook。' \
             > merged/DEBIAN/control
+          # 清理早期补丁包遗留的旧 PLCConnLayout dylib，避免与 PlampyCCExtras 双重 hook
+          printf '%s\n' '#!/bin/sh' \
+            'rm -f /var/jb/Library/MobileSubstrate/DynamicLibraries/PLCConnLayout.dylib' \
+            'rm -f /var/jb/Library/MobileSubstrate/DynamicLibraries/PLCConnLayout.plist' \
+            'exit 0' > merged/DEBIAN/postinst
+          chmod 0755 merged/DEBIAN/postinst
           dpkg-deb --root-owner-group -b merged packages/plampycc_merged_1.0.15_iphoneos-arm64.deb
 
       - name: Upload merged deb
