@@ -296,7 +296,7 @@ static void cce_bundle_loaded_cb(CFNotificationCenterRef center, void *observer,
                                  CFStringRef name, const void *object,
                                  CFDictionaryRef userInfo) {
     if (!userInfo) return;
-    id loaded = CFDictionaryGetValue(userInfo, CFSTR("NSLoadedClasses"));
+    id loaded = (__bridge id)CFDictionaryGetValue(userInfo, CFSTR("NSLoadedClasses"));
     if (![loaded isKindOfClass:[NSArray class]]) return;
     NSArray *classes = (NSArray *)loaded;
     Class conn = objc_getClass("CCUIConnectivityModuleViewController");
@@ -326,7 +326,8 @@ static void cce_bundle_loaded_cb(CFNotificationCenterRef center, void *observer,
 
         CFNotificationCenterAddObserver(CFNotificationCenterGetLocalCenter(), NULL,
                                         cce_bundle_loaded_cb,
-                                        CFSTR("NSBundleDidLoadNotification"), NULL, 2);
+                                        CFSTR("NSBundleDidLoadNotification"), NULL,
+                                        CFNotificationSuspensionBehaviorCoalesce);
         [[NSNotificationCenter defaultCenter] addObserverForName:NSBundleDidLoadNotification
                                                           object:nil
                                                            queue:[NSOperationQueue mainQueue]
