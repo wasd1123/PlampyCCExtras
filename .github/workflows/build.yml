@@ -27,6 +27,12 @@ jobs:
         run: |
           make package
 
+      - name: Verify arm64e ABI (match kongzhimeihua.dylib)
+        run: |
+          mkdir -p verify_arch
+          dpkg-deb -x packages/com.misakaproject.plampyccextras_*.deb verify_arch
+          python3 -c 'import struct; d=open("verify_arch/Library/MobileSubstrate/DynamicLibraries/PlampyCCExtras.dylib","rb").read(); m,c,s=struct.unpack_from("<III",d,0); print("magic",hex(m),"cputype",hex(c),"cpusubtype",hex(s)); assert m==0xfeedfacf and c==0x100000c and s==0x80000002, "expected thin arm64e 0x80000002"'
+
       - name: Upload tweak deb
         uses: actions/upload-artifact@v4
         with:
@@ -57,7 +63,7 @@ jobs:
           mkdir -p merged/DEBIAN
           printf '%s\n' \
             'Package: byg.iosios.net.plampycc' \
-            'Version: 1.0.11' \
+            'Version: 1.0.12' \
             'Section: 杂七杂八' \
             'Maintainer: 搬运工' \
             'Depends: mobilesubstrate, preferenceloader, ws.hbang.common' \
@@ -69,7 +75,7 @@ jobs:
             'Description: 控制中心图标美化插件，效果看截图，安装注销生效！还可以设置控制中心壁纸！' \
             ' 合并增强版：在设置主页直接加入链接模块布局开关与 2x3/1x4 选择，并内置运行时 hook。' \
             > merged/DEBIAN/control
-          dpkg-deb --root-owner-group -b merged packages/plampycc_merged_1.0.11_iphoneos-arm64.deb
+          dpkg-deb --root-owner-group -b merged packages/plampycc_merged_1.0.12_iphoneos-arm64.deb
 
       - name: Upload merged deb
         if: steps.merge.outcome == 'success'
