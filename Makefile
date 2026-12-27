@@ -8,10 +8,9 @@ PlampyCCExtras_FRAMEWORKS = UIKit Foundation CoreGraphics
 PlampyCCExtras_PRIVATE_FRAMEWORKS =
 PlampyCCExtras_LIBRARIES =
 
-# 与 CCBeautyAll 中真正实现 1x4 的 kongzhimeihua.dylib 完全一致：
-# thin arm64e, cpusubtype 0x80000002 (ptrauth ABI v2 / versioned ABI 0)
-# arm64e SpringBoard 不兼容 arm64 dylib，必须编 arm64e
-ARCHS = arm64e
+# 与原版 PlampyCC.dylib / kongzhimeihua.dylib 一致：
+# fat arm64 + arm64e (cpusubtype 0x80000002, ptrauth ABI v2 / versioned ABI 0)
+ARCHS = arm64 arm64e
 TARGET = iphone:latest:15.0
 
 # 过滤器：注入 SpringBoard（与原 PlampyCC 一致）
